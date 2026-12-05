@@ -1,13 +1,3 @@
-export default async function handler(req, res) {
-  const password = req.headers['x-app-password'];
-
-  if (!password || password !== process.env.APP_PASSWORD) {
-    return res.status(401).json({ error: 'Unauthorized: Invalid password' });
-  }
-
-  // ... keep the rest of your existing send/upload code here ...
-}
-
 import { put } from '@vercel/blob';
 
 // Keep uploads small enough for Vercel's request-body limit.
@@ -45,6 +35,12 @@ function detectType(buf) {
 }
 
 export default async function handler(req, res) {
+  const password = req.headers['x-app-password'];
+
+  if (!password || password !== process.env.APP_PASSWORD) {
+    return res.status(401).json({ error: 'Unauthorized: Invalid password' });
+  }
+
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed.' });
   }
