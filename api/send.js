@@ -1,3 +1,12 @@
+export default async function handler(req, res) {
+  const password = req.headers['x-app-password'];
+
+  if (!password || password !== process.env.APP_PASSWORD) {
+    return res.status(401).json({ error: 'Unauthorized: Invalid password' });
+  }
+
+  // ... keep the rest of your existing send/upload code here ...
+}
 
 const DEFAULT_LOGO = 'https://www.getlinked.co.za/link-mark.png';
 const BLOB_HOST_SUFFIX = '.public.blob.vercel-storage.com';
