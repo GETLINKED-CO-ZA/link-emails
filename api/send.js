@@ -1,4 +1,17 @@
-const DEFAULT_LOGO = 'https://getlinked.co.za';
+import { createHash, timingSafeEqual } from 'crypto';
+
+// Password for the Email Distribution Suite.
+// Set APP_PASSWORD in Vercel (Settings > Environment Variables) to override it.
+const APP_PASSWORD = process.env.APP_PASSWORD || 'LINK#Email';
+
+function passwordMatches(supplied) {
+  if (typeof supplied !== 'string' || !supplied) return false;
+  const a = createHash('sha256').update(supplied).digest();
+  const b = createHash('sha256').update(APP_PASSWORD).digest();
+  return timingSafeEqual(a, b);
+}
+
+const DEFAULT_LOGO = 'https://www.getlinked.co.za/link-mark.png';
 const BLOB_HOST_SUFFIX = '.public.blob.vercel-storage.com';
 
 // Attachment limits (keep in sync with the front end).
@@ -62,14 +75,17 @@ function validateAttachments(input) {
 }
 
 export default async function handler(req, res) {
-  const password = req.headers['x-app-password'];
-
-  if (!password || password !== process.env.APP_PASSWORD) {
+  if (!passwordMatches(req.headers['x-app-password'])) {
     return res.status(401).json({ error: 'Unauthorized: Invalid password' });
   }
 
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed.' });
+  }
+
+  // Used by the login screen to check the password
+  if (req.body && req.body.action === 'verify') {
+    return res.status(200).json({ ok: true });
   }
 
   const { subject, body, contentHtml, signatureUrl, logoUrl, recipients, attachments } = req.body || {};
@@ -269,3 +285,107 @@ export default async function handler(req, res) {
           </tr>
 
           <tr><td style="padding:38px 35px 12px;">
+            <div style="width:42px;height:2px;background:#b99a55;"></div>
+            <h1 style="font-family:Georgia,serif;font-weight:normal;font-size:25px;
+              line-height:1.4;color:#7b1c1c;margin:25px 0;">${safeSubject}</h1>
+          </td></tr>
+
+          <tr><td style="padding:0 35px 35px;">
+            ${messageContent}
+            ${signature}
+          </td></tr>
+
+          <tr>
+            <td style="padding:25px 30px;background:#f8f6f1;border-top:1px solid #e9e4dc;">
+              <table width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td valign="top" style="font-size:11px;color:#756e65;line-height:1.9;">
+                    <div style="font-family:Georgia,serif;font-size:17px;letter-spacing:3px;
+                      color:#7b1c1c;margin-bottom:8px;">LINK</div>
+                    <strong style="font-weight:normal;color:#7b1c1c;">SECURE. SAFE. SWIFT.</strong><br>
+                    <a href="mailto:office@getlinked.co.za" style="color:#7b1c1c;text-decoration:none;">
+                      office@getlinked.co.za</a><br>
+                    <a href="https://www.getlinked.co.za" style="color:#7b1c1c;text-decoration:none;">
+                      www.getlinked.co.za</a><br>
+                    +27 74 571 8332
+                  </td>
+                  <td width="88" align="right" valign="middle" style="padding-left:12px;">
+                    <img src="${logo}" width="62" height="62" alt="LINK mark"
+                      style="display:block;width:62px;height:62px;max-width:62px;border:0;margin-left:auto;">
+                  </td>
+                </tr>
+                <tr>
+                  <td colspan="2" style="font-size:9px;color:#aaa197;letter-spacing:1px;padding-top:17px;">
+                    CONNECT. GROW. MOVE FORWARD.
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td></tr>
+    </table>
+  </body>
+  </html>`;
+
+  const results = [];
+
+  for (const email of cleanRecipients) {
+    try {
+      const payload = {
+        sender: {
+          email: process.env.SENDER_EMAIL,
+          name: process.env.SENDER_NAME
+        },
+        to: [{ email }],
+        subject: subject.trim(),
+        htmlContent,
+        textContent: body.trim(),
+        tags: ['LINK-Email-Distribution']
+      };
+
+      if (safeAttachments.length) payload.attachment = safeAttachments;
+
+      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'accept': 'application/json',
+          'content-type': 'application/json',
+          'api-key': process.env.BREVO_API_KEY
+        },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (response.ok) {
+        results.push({
+          email,
+          status: 'sent',
+          messageId: data.messageId || null
+        });
+      } else {
+        results.push({
+          email,
+          status: 'failed',
+          error: data.message || data.code || 'Brevo rejected the email.'
+        });
+      }
+    } catch (error) {
+      results.push({
+        email,
+        status: 'failed',
+        error: error.message
+      });
+    }
+  }
+
+  const successful = results.filter(result => result.status === 'sent').length;
+
+  return res.status(200).json({
+    total: results.length,
+    successful,
+    failed: results.length - successful,
+    results
+  });
+}
