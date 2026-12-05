@@ -322,6 +322,15 @@ export default async function handler(req, res) {
               </table>
             </td>
           </tr>
+
+          <tr>
+            <td align="center" style="padding:18px 30px 22px;background:#ffffff;border-top:1px solid #e9e4dc;">
+              <p style="margin:0;font-size:10px;line-height:1.7;color:#1a9a9a;text-align:center;">
+                You are receiving this email because you have previously engaged with LINK, expressed interest in our services, or may benefit from being part of the LINK ecosystem.<br>
+                If you would prefer not to receive further communication from us, please let us know.
+              </p>
+            </td>
+          </tr>
         </table>
       </td></tr>
     </table>
@@ -340,7 +349,7 @@ export default async function handler(req, res) {
         to: [{ email }],
         subject: subject.trim(),
         htmlContent,
-        textContent: body.trim(),
+        textContent: body.trim() + '\n\nYou are receiving this email because you have previously engaged with LINK, expressed interest in our services, or may benefit from being part of the LINK ecosystem.\nIf you would prefer not to receive further communication from us, please let us know.',
         tags: ['LINK-Email-Distribution']
       };
 
@@ -380,12 +389,44 @@ export default async function handler(req, res) {
     }
   }
 
+  // Always send one copy of the email to the founder
+  const COPY_TO = 'founder@getlinked.co.za';
+  let copySent = false;
+  try {
+    const copyPayload = {
+      sender: {
+        email: process.env.SENDER_EMAIL,
+        name: process.env.SENDER_NAME
+      },
+      to: [{ email: COPY_TO }],
+      subject: '[Copy] ' + subject.trim(),
+      htmlContent,
+      textContent: body.trim(),
+      tags: ['LINK-Email-Distribution', 'Founder-Copy']
+    };
+    if (safeAttachments.length) copyPayload.attachment = safeAttachments;
+
+    const copyResponse = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'accept': 'application/json',
+        'content-type': 'application/json',
+        'api-key': process.env.BREVO_API_KEY
+      },
+      body: JSON.stringify(copyPayload)
+    });
+    copySent = copyResponse.ok;
+  } catch {
+    copySent = false;
+  }
+
   const successful = results.filter(result => result.status === 'sent').length;
 
   return res.status(200).json({
     total: results.length,
     successful,
     failed: results.length - successful,
+    copySent,
     results
   });
 }
