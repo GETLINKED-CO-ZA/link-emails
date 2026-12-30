@@ -64,7 +64,7 @@ button, input, textarea { font: inherit; }
 }
 
 .container {
-  max-width: 850px;
+  max-width: 1040px;
   margin: 65px auto;
   padding: 0 20px;
 }
@@ -142,7 +142,6 @@ h1 {
   padding: clamp(23px, 5vw, 43px);
   box-shadow: 0 12px 45px rgba(60,40,20,.045);
   position: relative;
-  overflow: hidden;
 }
 
 .gold-line {
@@ -432,6 +431,20 @@ input::placeholder, textarea::placeholder { color: #b5aea6; }
 .email-editor:empty:before{content:attr(data-placeholder);color:#b5aea6;pointer-events:none}
 .email-editor p{margin:0 0 16px}.email-editor img{max-width:100%;height:auto}.email-editor table{max-width:100%}.editor-file{display:none}
 
+
+.workbench{display:grid;grid-template-columns:200px minmax(0,1fr);gap:14px;align-items:start}
+.editor-toolbar{position:sticky;top:12px;flex-direction:column;flex-wrap:nowrap;border-bottom:1px solid var(--line);max-height:calc(100vh - 24px);overflow:auto}
+.editor-toolbar button{text-align:left}
+#selPanel{display:flex;flex-direction:column;gap:7px;border-top:1px solid var(--line);padding-top:10px}
+#selPanel[hidden],#selPanel [hidden]{display:none}
+.email-editor{min-height:520px;padding:18px max(18px,calc((100% - 530px)/2))}
+.email-editor a{cursor:grab;touch-action:none;-webkit-user-drag:none}
+.email-editor .is-selected{outline:2px dashed var(--gold);outline-offset:2px}
+#dropLine{position:fixed;height:3px;background:var(--burgundy);pointer-events:none;z-index:20;display:none}
+#buttonDialog{width:min(440px,92vw);border:1px solid var(--line);padding:24px}
+#buttonDialog input{margin-bottom:8px}
+@media(max-width:700px){.workbench{grid-template-columns:1fr}.editor-toolbar{position:static;flex-direction:row;flex-wrap:wrap}#selPanel{width:100%}}
+
 /* Password Gate */
 .auth-screen {
   min-height: calc(100vh - 180px);
@@ -559,16 +572,29 @@ input::placeholder, textarea::placeholder { color: #b5aea6; }
 
       <div class="field">
         <label>Your message</label>
-        <div class="editor-toolbar"><span>INSERT BLOCK</span>
-          <button type="button" onclick="insertTextBlock()">+ Text</button>
-          <button type="button" onclick="insertLinkButton()">+ Button</button>
-          <button type="button" onclick="chooseBlockImage('image')">+ Image</button>
-          <button type="button" onclick="chooseBlockImage('three')">+ 3 Images</button>
-          <button type="button" onclick="chooseBlockImage('imageText')">+ Image &amp; Text</button>
-          <button type="button" onclick="chooseBlockImage('gif')">+ GIF</button>
-          <button type="button" onclick="chooseBlockImage('video')">+ Video</button>
-        </div>
-        <div id="body" class="email-editor" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="Write your message here. Place your cursor where you want a block inserted."></div>
+        <div class="workbench">
+<div class="editor-toolbar"><span>INSERT BLOCK</span>
+<button type="button" onclick="insertTextBlock()">+ Text</button>
+<button type="button" onclick="openButtons(1)">+ Button</button>
+<button type="button" onclick="openButtons(3)">+ 3 Buttons</button>
+<button type="button" onclick="chooseBlockImage('image')">+ Image</button>
+<button type="button" onclick="chooseBlockImage('three')">+ 3 Images with text</button>
+<button type="button" onclick="chooseBlockImage('imageText')">+ Image &amp; Text</button>
+<button type="button" onclick="chooseBlockImage('gif')">+ GIF</button>
+<button type="button" onclick="chooseBlockImage('video')">+ Video</button>
+<button type="button" onclick="undo()">↶ Undo block change</button>
+<div id="selPanel" hidden><span>SELECTED</span>
+<div id="imgTools"><label for="radius">Round corners</label><input id="radius" type="range" min="0" max="60" value="0">
+<button type="button" onclick="makeCircle()">Circle / oval</button> <button type="button" onclick="replaceImage()">Replace image</button></div>
+<div id="btnTools"><button type="button" onclick="alignButton('left')">Left</button> <button type="button" onclick="alignButton('center')">Centre</button> <button type="button" onclick="alignButton('right')">Right</button>
+<button type="button" onclick="openButtons(1,true)">Edit button</button></div>
+<button type="button" onclick="removeSelected()">Delete</button></div>
+</div>
+<div id="body" class="email-editor" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="Write your message here. Place your cursor where you want a block inserted."></div>
+</div>
+<div id="dropLine"></div>
+<dialog id="buttonDialog"><div id="buttonFields"></div>
+<button type="button" class="btn" onclick="saveButtons()">Save</button> <button type="button" class="btn secondary" onclick="this.closest('dialog').close()">Cancel</button></dialog>
         <input id="blockImageInput" class="editor-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
         <div class="hint">Choose images from your device. They upload to LINK storage. GIFs remain animated. Video blocks use a clickable thumbnail because most email apps do not play embedded video.</div>
       </div>
@@ -828,76 +854,177 @@ function escapeHTML(value) {
 }
 
 /* ---------- Rich email blocks ---------- */
-let pendingBlockType = '';
-let savedEditorRange = null;
-function saveEditorCursor(){const s=window.getSelection();if(s&&s.rangeCount&&$('body').contains(s.anchorNode))savedEditorRange=s.getRangeAt(0).cloneRange();}
-$('body').addEventListener('keyup',saveEditorCursor);$('body').addEventListener('mouseup',saveEditorCursor);$('body').addEventListener('focus',saveEditorCursor);
-$('body').addEventListener('paste',e=>{e.preventDefault();document.execCommand('insertText',false,(e.clipboardData||window.clipboardData).getData('text/plain'));saveEditorCursor();});
-function insertHTMLAtCursor(html){const ed=$('body');ed.focus();const sel=window.getSelection();if(savedEditorRange&&ed.contains(savedEditorRange.startContainer)){sel.removeAllRanges();sel.addRange(savedEditorRange);}if(sel&&sel.rangeCount&&ed.contains(sel.anchorNode)){const r=sel.getRangeAt(0);r.deleteContents();const frag=r.createContextualFragment(html);const last=frag.lastChild;r.insertNode(frag);if(last){const n=document.createRange();n.setStartAfter(last);n.collapse(true);sel.removeAllRanges();sel.addRange(n);savedEditorRange=n.cloneRange();}}else ed.insertAdjacentHTML('beforeend',html);}
-function insertTextBlock(){insertHTMLAtCursor('<p><br></p>');}
-  
-function insertLinkButton(){
-  saveEditorCursor();
+let pendingBlockType='', savedEditorRange=null, selected=null, replacing=null, editing=false;
+const history_=[];
+const editor=$('body');
+const snapshot=()=>{history_.push(editor.innerHTML);if(history_.length>30)history_.shift();};
+function undo(){if(history_.length){select(null);editor.innerHTML=history_.pop();savedEditorRange=null;}}
+function saveEditorCursor(){const s=getSelection();if(s.rangeCount&&editor.contains(s.anchorNode))savedEditorRange=s.getRangeAt(0).cloneRange();}
+['keyup','mouseup','focus'].forEach(t=>editor.addEventListener(t,saveEditorCursor));
+editor.addEventListener('paste',e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));saveEditorCursor();});
 
-  const label = prompt('What should the button say?', 'GET STARTED');
-  if (label === null) return;
-
-  const buttonText = label.trim();
-  if (!buttonText || buttonText.length > 60) {
-    alert('Please enter button wording of up to 60 characters.');
-    return;
-  }
-
-  const enteredUrl = prompt(
-    'Where should the button go? Enter the full website link:',
-    'https://www.getlinked.co.za'
-  );
-
-  if (enteredUrl === null) return;
-
-  const url = enteredUrl.trim();
-  let parsed;
-
-  try {
-    parsed = new URL(url);
-  } catch {
-    alert('Please enter a valid HTTPS website link.');
-    return;
-  }
-
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
-    alert('Please use a secure HTTPS website link.');
-    return;
-  }
-
-  const html = `
-    <table role="presentation" data-email-block="link-button"
-      width="100%" cellpadding="0" cellspacing="0" border="0"
-      style="width:100%;margin:22px 0">
-      <tr>
-        <td align="center" style="padding:8px 0">
-          <a href="${escapeHTML(parsed.href)}" target="_blank"
-            style="display:inline-block;background-color:#7b1c1c;
-            border:1px solid #d4af37;border-radius:3px;
-            padding:14px 28px;color:#ffffff;
-            font-family:Arial,sans-serif;font-size:12px;
-            font-weight:bold;letter-spacing:2px;
-            text-decoration:none;text-align:center">
-            ${escapeHTML(buttonText)}
-          </a>
-        </td>
-      </tr>
-    </table>
-    <p><br></p>
-  `;
-
-  insertHTMLAtCursor(html);
+function insertHTMLAtCursor(html){
+  snapshot();
+  const r=document.createRange();
+  if(savedEditorRange&&editor.contains(savedEditorRange.startContainer)){
+    let top=savedEditorRange.startContainer;
+    while(top!==editor&&top.parentNode!==editor)top=top.parentNode;
+    if(top.nodeName==='TABLE'){r.setStartAfter(top);r.collapse(true);}else{r.setStart(savedEditorRange.startContainer,savedEditorRange.startOffset);r.collapse(true);}
+  }else{r.selectNodeContents(editor);r.collapse(false);}
+  const frag=r.createContextualFragment(html),last=frag.lastChild;
+  r.insertNode(frag);
+  r.setStartAfter(last);r.collapse(true);savedEditorRange=r;
 }
+function insertTextBlock(){insertHTMLAtCursor('<p><br></p>');}
+
+const table=(type,rows,style='margin:18px 0')=>`<table role="presentation" data-email-block="${type}" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${style}">${rows}</table>`;
+const buttonHTML=(label,url,compact)=>table('link-button',`<tr><td align="center" style="padding:8px 0"><a href="${escapeHTML(url)}" target="_blank" style="display:${compact?'block':'inline-block'};background-color:#7b1c1c;border:1px solid #d4af37;border-radius:6px;padding:${compact?'11px 4px':'14px 28px'};color:#ffffff;font-family:Arial,sans-serif;font-size:${compact?'10px':'12px'};font-weight:bold;letter-spacing:${compact?'0px':'2px'};text-decoration:none;text-align:center">${escapeHTML(label)}</a></td></tr>`,'margin:8px 0');
+
+/* ---------- Buttons ---------- */
+let buttonTarget=null;
+function openButtons(count,edit){
+  editing=!!edit;
+  const link=editing&&selected.querySelector('a');
+  const node=selected||(savedEditorRange&&savedEditorRange.startContainer);
+  const el=node&&(node.nodeType===1?node:node.parentElement);
+  buttonTarget=el&&el.closest('[data-email-block="three-images"]');
+  $('buttonFields').innerHTML=Array.from({length:count},(_,i)=>`<label>Button ${count>1?i+1:''} wording and link</label><input class="b-label" maxlength="60" value="${escapeHTML(link?link.textContent.trim():'LEARN MORE')}"><input class="b-url" value="${escapeHTML(link?link.getAttribute('href'):'https://www.getlinked.co.za')}">`).join('');
+  $('buttonDialog').showModal();
+}
+function saveButtons(){
+  const labels=[...document.querySelectorAll('.b-label')].map(i=>i.value.trim());
+  const urls=[...document.querySelectorAll('.b-url')].map(i=>i.value.trim());
+  if(labels.some(l=>!l)||urls.some(u=>{try{return new URL(u).protocol!=='https:';}catch{return true;}})){alert('Each button needs wording and a link starting with https://');return;}
+  $('buttonDialog').close();
+  if(editing){snapshot();const a=selected.querySelector('a');a.textContent=labels[0];a.setAttribute('href',urls[0]);return;}
+  if(labels.length===1){insertHTMLAtCursor(buttonHTML(labels[0],urls[0])+'<p><br></p>');return;}
+  if(buttonTarget&&editor.contains(buttonTarget)){
+    snapshot();
+    buttonTarget.querySelectorAll('td[data-cell]').forEach((td,i)=>td.insertAdjacentHTML('beforeend',buttonHTML(labels[i],urls[i],true)));
+    return;
+  }
+  insertHTMLAtCursor(table('three-buttons','<tr>'+labels.map((l,i)=>`<td data-cell width="33%" valign="top" style="width:33.33%;padding:0 4px">${buttonHTML(l,urls[i],true)}</td>`).join('')+'</tr>','table-layout:fixed;margin:12px 0')+'<p><br></p>');
+}
+
+/* ---------- Selecting images and buttons ---------- */
+function select(el){
+  if(selected)selected.classList.remove('is-selected');
+  selected=el;
+  $('selPanel').hidden=!el;
+  if(!el)return;
+  el.classList.add('is-selected');
+  $('imgTools').hidden=el.nodeName!=='IMG';
+  $('btnTools').hidden=el.nodeName==='IMG';
+  if(el.nodeName==='IMG')$('radius').value=parseInt(el.style.borderRadius)||0;
+}
+editor.addEventListener('click',e=>{
+  if(e.target.closest('a'))e.preventDefault();
+  const button=e.target.closest('[data-email-block="link-button"]');
+  select(e.target.nodeName==='IMG'?e.target:button);
+});
+editor.addEventListener('input',()=>{if(selected&&!editor.contains(selected))select(null);});
+$('radius').addEventListener('pointerdown',snapshot);
+$('radius').addEventListener('input',e=>{selected.style.borderRadius=e.target.value+'px';});
+function makeCircle(){snapshot();selected.style.borderRadius='50%';}
+function replaceImage(){replacing=selected;chooseBlockImage('replace');}
+function alignButton(side){snapshot();const td=selected.querySelector('td');td.setAttribute('align',side);td.style.textAlign=side;}
+function removeSelected(){snapshot();const el=selected;select(null);el.remove();}
+
+/* ---------- Drag buttons ---------- */
+let drag=null;
+editor.addEventListener('dragstart',e=>e.preventDefault());
+editor.addEventListener('pointerdown',e=>{
+  const a=e.target.closest('[data-email-block="link-button"] a');
+  if(a&&e.button===0){e.preventDefault();drag={el:a.closest('table'),x:e.clientX,y:e.clientY,moved:false,drop:null};}
+});
+function dropPoint(x,y){
+  const hit=document.elementFromPoint(x,y);
+  if(!hit||!editor.contains(hit)||drag.el.contains(hit))return null;
+  const box=hit.closest('td[data-cell]')||editor;
+  const nodes=[...box.childNodes].filter(n=>n!==drag.el);
+  const rect=n=>{const r=document.createRange();r.selectNode(n);return r.getBoundingClientRect();};
+  const before=nodes.find(n=>{const r=rect(n);return r.height&&y<r.top+r.height/2;})||null;
+  const br=box.getBoundingClientRect();
+  const last=nodes[nodes.length-1];
+  return {box,before,left:br.left,width:br.width,y:before?rect(before).top:(last?rect(last).bottom:br.top+4)};
+}
+document.addEventListener('pointermove',e=>{
+  if(!drag)return;
+  if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;
+  drag.moved=true;
+  drag.drop=dropPoint(e.clientX,e.clientY);
+  const line=$('dropLine'),d=drag.drop;
+  line.style.display=d?'block':'none';
+  if(d)Object.assign(line.style,{left:d.left+'px',width:d.width+'px',top:d.y+'px'});
+});
+function endDrag(cancelled){
+  if(!drag)return;
+  const {el,drop,moved}=drag;drag=null;$('dropLine').style.display='none';
+  if(cancelled||!moved||!drop)return;
+  snapshot();
+  const row=el.closest('[data-email-block="three-buttons"]');
+  drop.box.insertBefore(el,drop.before);
+  const compact=drop.box!==editor,a=el.querySelector('a');
+  Object.assign(a.style,{display:compact?'block':'inline-block',padding:compact?'11px 4px':'14px 28px',fontSize:compact?'10px':'12px',letterSpacing:compact?'0px':'2px'});
+  if(row&&!row.querySelector('a'))row.remove();
+  select(el);
+}
+document.addEventListener('pointerup',()=>endDrag(false));
+document.addEventListener('pointercancel',()=>endDrag(true));
+
+/* ---------- Images ---------- */
 function chooseBlockImage(type){saveEditorCursor();pendingBlockType=type;const input=$('blockImageInput');input.multiple=type==='three';input.accept=type==='gif'?'image/gif':'image/png,image/jpeg,image/webp';input.click();}
-function readDataURL(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=()=>reject(new Error('Could not read image.'));r.readAsDataURL(file);});}
-async function uploadBlockImage(file,preserveGif){if(!file||file.size>2*1024*1024)throw new Error('Each image must be 2 MB or smaller.');if(preserveGif&&file.type!=='image/gif')throw new Error('Please select a GIF file.');let dataUrl=await readDataURL(file);if(!preserveGif)dataUrl=await shrinkImage(file,1600);const response=await fetch('/api/upload',{method:'POST',headers:authHeaders(),body:JSON.stringify({kind:'image',dataUrl})});const data=await response.json().catch(()=>({}));if(response.status===401){lockApp('Your session expired. Please enter the password again.');}if(!response.ok)throw new Error(data.error||'Image upload failed.');return data.url;}
-$('blockImageInput').addEventListener('change',async e=>{const files=[...e.target.files],type=pendingBlockType;e.target.value='';if(!files.length)return;if(type==='three'&&files.length!==3){alert('Select exactly three images.');return;}if(type!=='three'&&files.length!==1){alert('Select one image.');return;}uploading++;try{const urls=[];for(const f of files)urls.push(await uploadBlockImage(f,type==='gif'));if(type==='image'||type==='gif'){insertHTMLAtCursor(`<table role="presentation" data-email-block="${type}" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:18px 0"><tr><td align="center"><img src="${escapeHTML(urls[0])}" alt="${type==='gif'?'Animated GIF':'Email image'}" width="320" style="display:block;width:100%;max-width:320px;height:auto;border:0"></td></tr></table><p><br></p>`);}else if(type==='three'){const cells=urls.map((u,i)=>`<td width="33.33%" style="width:33.33%;padding:3px"><img src="${escapeHTML(u)}" alt="Image ${i+1}" width="175" style="display:block;width:100%;height:auto;border:0"></td>`).join('');insertHTMLAtCursor(`<table role="presentation" data-email-block="three-images" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;margin:18px 0"><tr>${cells}</tr></table><p><br></p>`);}else if(type==='imageText'){const copy=prompt('Enter the text to appear beside the image:');if(copy!==null){const left=confirm('Place the image on the LEFT? Choose Cancel for RIGHT.');const img=`<td width="50%" valign="top" style="width:50%;padding:6px"><img src="${escapeHTML(urls[0])}" alt="Email image" width="250" style="display:block;width:100%;height:auto;border:0"></td>`;const txt=`<td width="50%" valign="middle" style="width:50%;padding:12px;font-family:Arial,sans-serif;font-size:14px;line-height:1.7;color:#49433d">${escapeHTML(copy).replace(/\n/g,'<br>')}</td>`;insertHTMLAtCursor(`<table role="presentation" data-email-block="image-text" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;margin:18px 0"><tr>${left?img+txt:txt+img}</tr></table><p><br></p>`);}}else if(type==='video'){const link=prompt('Paste the HTTPS video link (YouTube, Vimeo or your website):');if(link&&/^https:\/\//i.test(link.trim()))insertHTMLAtCursor(`<table role="presentation" data-email-block="video" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:18px 0"><tr><td align="center"><a href="${escapeHTML(link.trim())}" target="_blank"><img src="${escapeHTML(urls[0])}" alt="Watch video" width="320" style="display:block;width:100%;max-width:320px;height:auto;border:0"></a><p style="font-size:12px;color:#7b1c1c">Watch video</p></td></tr></table><p><br></p>`);else if(link!==null)alert('Enter a valid HTTPS video link.');}}catch(err){alert(err.message);}finally{uploading--;}});
-function editorText(){return $('body').innerText.trim();}function editorHTML(){return $('body').innerHTML.trim();}
+function readDataURL(file){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result));r.onerror=()=>rej(new Error('Could not read image.'));r.readAsDataURL(file);});}
+/* Crops from the centre to 4:5 so the three columns line up */
+async function cropPortrait(file){
+  const bmp=await createImageBitmap(file);
+  const w=Math.min(bmp.width,bmp.height*0.8),h=w*1.25,c=document.createElement('canvas');
+  c.width=Math.min(600,Math.round(w));c.height=Math.round(c.width*1.25);
+  const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+  ctx.drawImage(bmp,(bmp.width-w)/2,(bmp.height-h)/2,w,h,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',0.9);
+}
+async function uploadBlockImage(file,isGif,portrait){
+  if(file.size>(isGif?2:MAX_UPLOAD_MB)*1024*1024)throw new Error('That image file is too large.');
+  if(isGif&&file.type!=='image/gif')throw new Error('Please select a GIF file.');
+  const dataUrl=isGif?await readDataURL(file):portrait?await cropPortrait(file):await shrinkImage(file,1200);
+  const response=await fetch('/api/upload',{method:'POST',headers:authHeaders(),body:JSON.stringify({kind:'image',dataUrl})});
+  const data=await response.json().catch(()=>({}));
+  if(response.status===401)lockApp('Your session expired. Please enter the password again.');
+  if(!response.ok)throw new Error(data.error||'Image upload failed.');
+  return data.url;
+}
+const picture=(url,alt,width,style='')=>`<img src="${escapeHTML(url)}" alt="${alt}" width="${width}" style="display:block;width:100%;height:auto;border:0;${style}">`;
+$('blockImageInput').addEventListener('change',async e=>{
+  const files=[...e.target.files],type=pendingBlockType;e.target.value='';
+  if(!files.length)return;
+  if(files.length!==(type==='three'?3:1)){alert(type==='three'?'Select exactly three images.':'Select one image.');return;}
+  uploading++;
+  try{
+    const portrait=type==='three'||(type==='replace'&&!!replacing.closest('[data-email-block="three-images"]'));
+    const urls=[];
+    for(const f of files)urls.push(await uploadBlockImage(f,f.type==='image/gif'&&(type==='gif'),portrait));
+    const u=urls[0],after='<p><br></p>';
+    if(type==='replace'){snapshot();replacing.src=u;}
+    else if(type==='image'||type==='gif')insertHTMLAtCursor(table(type,`<tr><td align="center">${picture(u,'Email image',320,'max-width:320px')}</td></tr>`)+after);
+    else if(type==='three'){
+      const cells=urls.map((url,i)=>`<td data-cell width="33%" valign="top" style="width:33.33%;padding:0 4px">${picture(url,'Image '+(i+1),168,'border-radius:12px')}<h3 style="margin:10px 0 4px;font-family:Arial,sans-serif;font-size:13px;color:#292522">HEADING ${i+1}</h3><p style="margin:0;font-family:Arial,sans-serif;font-size:11px;line-height:1.5;color:#756e65">Write a short description.</p></td>`).join('');
+      insertHTMLAtCursor(table('three-images',`<tr>${cells}</tr>`,'table-layout:fixed;margin:18px 0')+after);
+    }else if(type==='imageText'){
+      const copy=prompt('Enter the text to appear beside the image:');if(copy===null)return;
+      const left=confirm('Place the image on the LEFT? Choose Cancel for RIGHT.');
+      const img=`<td width="50%" valign="top" style="width:50%;padding:6px">${picture(u,'Email image',250)}</td>`;
+      const txt=`<td width="50%" valign="middle" style="width:50%;padding:12px;font-family:Arial,sans-serif;font-size:14px;line-height:1.7;color:#49433d">${escapeHTML(copy)}</td>`;
+      insertHTMLAtCursor(table('image-text',`<tr>${left?img+txt:txt+img}</tr>`,'table-layout:fixed;margin:18px 0')+after);
+    }else if(type==='video'){
+      const link=prompt('Paste the HTTPS video link:');if(link===null)return;
+      if(!/^https:\/\//i.test(link.trim())){alert('Enter a valid HTTPS video link.');return;}
+      insertHTMLAtCursor(table('video',`<tr><td align="center"><a href="${escapeHTML(link.trim())}" target="_blank">${picture(u,'Watch video',320,'max-width:320px')}</a><p style="font-size:12px;color:#7b1c1c">Watch video</p></td></tr>`)+after);
+    }
+  }catch(err){alert(err.message);}finally{uploading--;}
+});
+function editorText(){return editor.innerText.trim();}
+function editorHTML(){const copy=editor.cloneNode(true);copy.querySelectorAll('.is-selected').forEach(n=>n.classList.remove('is-selected'));return copy.innerHTML.trim();}
 
 /* ---------- Image upload ---------- */
 
@@ -1241,6 +1368,7 @@ function goToStep(next) {
       alert('Please enter an email subject and message.');
       return;
     }
+    if (/HEADING [123]|Write a short description\./.test(editorText()) && !confirm('Some column headings or descriptions still have the sample text. Continue anyway?')) return;
   }
 
   if (next === 3) {
