@@ -174,7 +174,9 @@ export default async function handler(req, res) {
       rawAttrs.replace(/([a-zA-Z_:][a-zA-Z0-9:._-]*)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g,
         (m, rn, q, dv, sv, bv) => {
           const name = rn.toLowerCase();
-          const value = dv ?? sv ?? bv ?? '';
+          // Decode first, so links containing & are not escaped twice
+          const value = (dv ?? sv ?? bv ?? '').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+            .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
           if (name === 'style') {
             const safe = new Set([
