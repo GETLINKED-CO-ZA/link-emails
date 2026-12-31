@@ -348,6 +348,7 @@ input::placeholder, textarea::placeholder { color: #b5aea6; }
 
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 
+#csvStatus[hidden] { display: none; }
 .summary {
   background: var(--ivory);
   padding: 20px;
@@ -568,12 +569,18 @@ input::placeholder, textarea::placeholder { color: #b5aea6; }
         <label for="subject">Email subject</label>
         <input id="subject" maxlength="180"
           placeholder="Enter your email subject">
+        <div class="editor-toolbar" style="margin-top:8px">
+          <span>PERSONALISE SUBJECT</span>
+          <button type="button" onclick="insertSubjectToken('{{first_name}}')">+ First name</button>
+          <span class="hint" style="margin:0">Inserts the recipient’s first name.</span>
+        </div>
       </div>
 
       <div class="field">
         <label>Your message</label>
         <div class="workbench">
 <div class="editor-toolbar"><span>INSERT BLOCK</span>
+<button type="button" onmousedown="event.preventDefault()" onclick="insertPersonalisation('{{first_name}}')">+ First name</button>
 <button type="button" onclick="insertTextBlock()">+ Text</button>
 <button type="button" onclick="openButtons(1)">+ Button</button>
 <button type="button" onclick="openButtons(3)">+ 3 Buttons</button>
@@ -657,6 +664,15 @@ input::placeholder, textarea::placeholder { color: #b5aea6; }
         Add your recipient list. Every person receives an individual
         email, keeping your recipient list private.
       </p>
+
+      <div class="field">
+        <label for="contactCsv">Import contacts (CSV)</label>
+        <div class="upload">
+          <input id="contactCsv" type="file" accept=".csv,text/csv">
+        </div>
+        <div class="hint">CSV columns: <strong>first_name</strong> and <strong>email</strong>. You can also use “First Name” and “Email Address”. Importing a CSV replaces the recipient list below.</div>
+        <div class="summary" id="csvStatus" style="margin-top:10px" hidden></div>
+      </div>
 
       <div class="field">
         <label for="recipients">Recipient email addresses</label>
@@ -827,6 +843,71 @@ let attachments = [];
 
 const logoForEmail = () => assets.logo || DEFAULT_LOGO;
 
+// Recipient records retain first names imported from CSV. Manual addresses remain supported.
+let importedContacts = [];
+
+function normaliseHeader(value) {
+  return String(value || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function parseCSV(text) {
+  const rows = []; let row = []; let cell = ''; let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      if (quoted && text[i + 1] === '"') { cell += '"'; i++; }
+      else quoted = !quoted;
+    } else if (ch === ',' && !quoted) { row.push(cell); cell = ''; }
+    else if ((ch === '\n' || ch === '\r') && !quoted) {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); if (row.some(v => v.trim())) rows.push(row); row = []; cell = '';
+    } else cell += ch;
+  }
+  row.push(cell); if (row.some(v => v.trim())) rows.push(row);
+  if (rows.length < 2) throw new Error('The CSV must contain a header row and at least one contact.');
+  const headers = rows[0].map(normaliseHeader);
+  const emailIndex = headers.findIndex(h => ['email','emailaddress','e-mail','mail'].includes(h));
+  const firstIndex = headers.findIndex(h => ['firstname','first','givenname'].includes(h));
+  if (emailIndex < 0) throw new Error('Could not find an email column. Use a header named “email” or “email address”.');
+  const contacts = rows.slice(1).map(r => ({
+    email: String(r[emailIndex] || '').trim().toLowerCase(),
+    first_name: firstIndex < 0 ? '' : String(r[firstIndex] || '').trim()
+  })).filter(c => c.email);
+  const isValid = email => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const invalid = contacts.filter(c => !isValid(c.email));
+  if (invalid.length) throw new Error(`${invalid.length} invalid email address(es) found. Please correct the CSV and upload it again.`);
+  const unique = new Map(); contacts.forEach(c => { if (!unique.has(c.email)) unique.set(c.email, c); });
+  return [...unique.values()];
+}
+
+$('contactCsv').addEventListener('change', async event => {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 2 * 1024 * 1024) throw new Error('Please use a CSV smaller than 2 MB.');
+    const contacts = parseCSV((await file.text()).replace(/^\uFEFF/, ''));
+    importedContacts = contacts;
+    $('recipients').value = contacts.map(c => c.email).join('\n');
+    $('csvStatus').hidden = false; $('csvStatus').style.color = '';
+    $('csvStatus').innerHTML = `<strong>${contacts.length} contacts imported.</strong> ${contacts.filter(c => c.first_name).length} first name(s) available for personalisation.`;
+    $('recipients').dispatchEvent(new Event('input'));
+  } catch (error) {
+    importedContacts = []; $('csvStatus').hidden = false; $('csvStatus').textContent = error.message;
+    $('csvStatus').style.color = '#9b2525';
+  } finally { event.target.value = ''; }
+});
+
+function getRecipientRecords() {
+  const emails = $('recipients').value.split(/[\s,;]+/).map(e => e.trim().toLowerCase()).filter(Boolean);
+  const byEmail = new Map(importedContacts.map(c => [c.email, c]));
+  const unique = [...new Set(emails)];
+  const isValid = email => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  return {
+    valid: unique.filter(isValid).map(email => ({ email, first_name: byEmail.get(email)?.first_name || '' })),
+    invalid: unique.filter(email => !isValid(email)), total: unique.length
+  };
+}
+
 function getRecipients() {
   const emails = $('recipients').value
     .split(/[\s,;]+/)
@@ -841,6 +922,23 @@ function getRecipients() {
     invalid: unique.filter(email => !isValid(email)),
     total: unique.length
   };
+}
+
+function insertSubjectToken(token) {
+  const field = $('subject'); const start = field.selectionStart ?? field.value.length; const end = field.selectionEnd ?? start;
+  field.value = field.value.slice(0, start) + token + field.value.slice(end);
+  field.focus(); field.setSelectionRange(start + token.length, start + token.length);
+}
+
+function insertPersonalisation(token) {
+  const editor = $('body'); editor.focus();
+  document.execCommand('insertText', false, token);
+}
+
+function personalise(value, contact, html = false) {
+  const first = contact && contact.first_name ? contact.first_name : '';
+  const safe = html ? escapeHTML(first) : first;
+  return String(value || '').replace(/\{\{\s*(?:first_name|firstName|contact\.FIRSTNAME)\s*\}\}/gi, safe);
 }
 
 function escapeHTML(value) {
@@ -1409,6 +1507,7 @@ function createPreview() {
   const subject = $('subject').value.trim();
   const body = editorText();
   const { valid } = getRecipients();
+  const sampleContact = getRecipientRecords().valid[0] || { email: valid[0] || '', first_name: '' };
 
   const attachmentSummary = attachments.length
     ? attachments.map(a => `${escapeHTML(a.filename)} (${formatSize(a.size)})`).join(', ')
@@ -1424,7 +1523,7 @@ function createPreview() {
   `;
 
   $('emailPreview').srcdoc =
-    buildEmailHTML(subject, body, assets.signature, logoForEmail(), editorHTML());
+    buildEmailHTML(personalise(subject, sampleContact), personalise(body, sampleContact), assets.signature, logoForEmail(), personalise(editorHTML(), sampleContact, true));
 }
 
 $('recipients').addEventListener('input', () => {
@@ -1481,7 +1580,7 @@ async function sendEmails() {
         contentHtml: editorHTML(),
         signatureUrl: assets.signature,
         logoUrl: assets.logo,
-        recipients: valid,
+        recipients: getRecipientRecords().valid,
         attachments: attachments.map(({ filename, contentType, content }) =>
           ({ filename, contentType, content }))
       })
