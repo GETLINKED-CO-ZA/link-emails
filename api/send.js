@@ -108,13 +108,18 @@ export default async function handler(req, res) {
   }
 
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  const cleanRecipients = [...new Set(
-    recipients.filter(email => typeof email === 'string')
-      .map(email => email.trim().toLowerCase())
-  )];
+  const normalisedRecipients = recipients.map(item => {
+    if (typeof item === 'string') return { email: item.trim().toLowerCase(), first_name: '' };
+    if (!item || typeof item.email !== 'string') return { email: '', first_name: '' };
+    return {
+      email: item.email.trim().toLowerCase(),
+      first_name: typeof item.first_name === 'string' ? item.first_name.trim().slice(0, 100) : ''
+    };
+  });
+  const cleanRecipients = [...new Map(normalisedRecipients.map(item => [item.email, item])).values()];
 
   if (cleanRecipients.length !== recipients.length ||
-      cleanRecipients.some(email => !emailRegex.test(email))) {
+      cleanRecipients.some(item => !emailRegex.test(item.email))) {
     return res.status(400).json({
       error: 'The recipient list contains invalid or duplicate addresses.'
     });
@@ -140,6 +145,11 @@ export default async function handler(req, res) {
     return String(value).replace(/[&<>"']/g, char => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     })[char]);
+  }
+
+  function personalise(value, firstName, html = false) {
+    const name = html ? escapeHTML(firstName || '') : (firstName || '');
+    return String(value || '').replace(/\{\{\s*(?:first_name|firstName|contact\.FIRSTNAME)\s*\}\}/gi, name);
   }
 
   function sanitizeEmailHTML(input) {
@@ -341,17 +351,22 @@ export default async function handler(req, res) {
 
   const results = [];
 
-  for (const email of cleanRecipients) {
+  for (const recipient of cleanRecipients) {
+    const email = recipient.email;
     try {
+      const firstName = recipient.first_name || '';
+      const recipientHtml = personalise(htmlContent, firstName, true);
+      const recipientSubject = personalise(subject.trim(), firstName);
+      const recipientText = personalise(body.trim(), firstName);
       const payload = {
         sender: {
           email: process.env.SENDER_EMAIL,
           name: process.env.SENDER_NAME
         },
         to: [{ email }],
-        subject: subject.trim(),
-        htmlContent,
-        textContent: body.trim() + '\n\nYou are receiving this email because you have previously engaged with LINK, expressed interest in our services, or may benefit from being part of the LINK ecosystem.\nIf you would prefer not to receive further communication from us, please let us know.',
+        subject: recipientSubject,
+        htmlContent: recipientHtml,
+        textContent: recipientText + '\n\nYou are receiving this email because you have previously engaged with LINK, expressed interest in our services, or may benefit from being part of the LINK ecosystem.\nIf you would prefer not to receive further communication from us, please let us know.',
         tags: ['LINK-Email-Distribution']
       };
 
@@ -401,9 +416,9 @@ export default async function handler(req, res) {
         name: process.env.SENDER_NAME
       },
       to: [{ email: COPY_TO }],
-      subject: '[Copy] ' + subject.trim(),
-      htmlContent,
-      textContent: body.trim(),
+      subject: '[Copy] ' + personalise(subject.trim(), ''),
+      htmlContent: personalise(htmlContent, '', true),
+      textContent: personalise(body.trim(), ''),
       tags: ['LINK-Email-Distribution', 'Founder-Copy']
     };
     if (safeAttachments.length) copyPayload.attachment = safeAttachments;
