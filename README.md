@@ -5,7 +5,7 @@ Deploy to Vercel and set the existing environment variables:
 - `BREVO_API_KEY`
 - `SENDER_EMAIL`
 - `SENDER_NAME`
-- `APP_PASSWORD` (optional; defaults to the existing application password)
+- `APP_PASSWORD` (required: nobody can sign in without it)
 
 ## CSV contact personalisation
 
