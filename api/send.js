@@ -1,11 +1,12 @@
 import { createHash, timingSafeEqual } from 'crypto';
+import { blocked, count } from './_limit.js';
 
 // Password for the Email Distribution Suite.
 // Set APP_PASSWORD in Vercel (Settings > Environment Variables) to override it.
-const APP_PASSWORD = process.env.APP_PASSWORD || 'LINK#Email';
+const APP_PASSWORD = process.env.APP_PASSWORD; // required: no fallback
 
 function passwordMatches(supplied) {
-  if (typeof supplied !== 'string' || !supplied) return false;
+  if (typeof supplied !== 'string' || !supplied || !APP_PASSWORD) return false;
   const a = createHash('sha256').update(supplied).digest();
   const b = createHash('sha256').update(APP_PASSWORD).digest();
   return timingSafeEqual(a, b);
@@ -75,7 +76,9 @@ function validateAttachments(input) {
 }
 
 export default async function handler(req, res) {
+  if (blocked(req, 'pw', 10)) return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
   if (!passwordMatches(req.headers['x-app-password'])) {
+    count(req, 'pw');
     return res.status(401).json({ error: 'Unauthorized: Invalid password' });
   }
 
